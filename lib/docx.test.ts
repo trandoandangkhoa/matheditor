@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inflateRawSync } from "node:zlib";
-import type { Block } from "./blocks.ts";
+import { getSchema } from "@tiptap/core";
+import type { DocNode } from "./doc-nodes.ts";
+import { documentExtensions } from "./doc-schema.ts";
+import { readDocx, toNodes } from "./docx-read.ts";
 import { toDocx } from "./docx.ts";
-import { answerText, columnsFor, fileName, type Exam, type ExamItem } from "./exam.ts";
 import { APP_FORMULAS } from "./formula-library.ts";
 import { FORMULA_GROUPS } from "./formula-templates.ts";
 import { toOmml } from "./omml.ts";
@@ -84,10 +86,6 @@ test("\\dfrac keeps its size in a line, and a table keeps its horizontal lines",
   wellFormed(omml);
 });
 
-const text = (v: string): Block => ({ type: "text", segments: [{ t: "text", v }] });
-const math = (latex: string): Block => ({ type: "text", segments: [{ t: "math", latex }] });
-const item = (number: number, over: Partial<ExamItem>): ExamItem => ({ number, type: "SINGLE_CHOICE", score: 0.5, content: { schema_version: 1, blocks: [text(`Đề ${number}`)] }, ...over });
-
 function unzip(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer);
   const files = new Map<string, string>();
@@ -100,39 +98,52 @@ function unzip(bytes: Uint8Array) {
   return files;
 }
 
-test("a test becomes a Word file: numbered questions, options in columns, lists, tables, pictures, answers apart", async () => {
-  const options = ["1", "2", "3", "4"].map((v, i) => ({ key: "ABCD"[i], blocks: [math(`x=${v}`)] }));
-  const exam: Exam = {
-    title: "Đề <1> & 2", description: "", minutes: 45, total: 1.5,
-    sections: [{ title: "Phần I", items: [
-      item(1, { content: { schema_version: 1, blocks: [text("Chọn"), { type: "math_block", latex: "\\frac{1}{2}" }], options }, key: { correct_option_keys: ["B"], solution_blocks: [math("a^2")] } }),
-      item(2, { type: "ESSAY", content: { schema_version: 1, blocks: [
-        { type: "list", ordered: true, items: [[{ t: "text", v: "ý" }]] }, { type: "table", header: [[{ t: "text", v: "x" }]], rows: [[[{ t: "math", latex: "1" }]]] },
-        { type: "image", file_id: "pic", alt: "Hình" }, { type: "image", file_id: "gone", alt: "Mất" }] }, key: null }),
-      item(3, { content: { schema_version: 1, blocks: [math("\\foo")] }, key: {} }),
-    ] }],
-  };
-  const { bytes, notes } = await toDocx(exam, true, new Map([["pic", { bytes: new Uint8Array([1, 2, 3]), type: "png" as const, width: 100, height: 50 }]]));
-  const files = unzip(bytes);
-  for (const [name, xml] of files) if (/xml|rels/.test(name)) wellFormed(xml.replace(/<\?xml.*?\?>/, ""));
-  const body = files.get("word/document.xml")!;
-  assert.match(body, /Đề &lt;1&gt; &amp; 2/);
-  assert.equal(body.match(/<w:gridCol w:w="2409"\/>/g)?.length, 4);
-  assert.match(body, /<m:oMathPara>.*<m:f>/);
-  assert.match(body, /pageBreakBefore.*Câu 1\. .*>B</s);
-  assert.match(body, /r:embed="img0"/);
-  assert.ok(files.has("word/media/image0.png"));
-  assert.match(body, /\\foo/);
-  assert.equal(notes.length, 3, notes.join("\n")); // the missing picture, the unreadable formula, the refused key
-  assert.doesNotMatch(unzip((await toDocx(exam, false)).bytes).get("word/document.xml")!, /Đáp án và lời giải|Lời giải:/);
+const text = (value: string, ...marks: NonNullable<DocNode["marks"]>): DocNode => ({ type: "text", text: value, ...(marks.length ? { marks } : {}) });
+const math = (latex: string): DocNode => ({ type: "mathInline", attrs: { latex } });
+const p = (content: DocNode[], attrs?: DocNode["attrs"]): DocNode => ({ type: "paragraph", ...(attrs ? { attrs } : {}), ...(content.length ? { content } : {}) });
+const item = (...content: DocNode[]): DocNode => ({ type: "listItem", content });
+const cell = (type: string, ...content: DocNode[]): DocNode => ({ type, content });
+const look = (attrs: Record<string, unknown>) => ({ type: "textStyle", attrs });
+const schema = getSchema(documentExtensions());
+
+const WHOLE: DocNode[] = [
+  { type: "title", attrs: { textAlign: "center" }, content: [text("Đề <1> & 2")] },
+  { type: "heading", attrs: { level: 2 }, content: [text("Phần I")] },
+  p([text("Cho "), math("x^{2}"), text(" đậm", { type: "bold" }), text("cả", look({ color: "#ff0000", size: 18, font: "Arial" }), { type: "italic" }, { type: "strike" }, { type: "underline" }), text("2", { type: "subscript" })], { textAlign: "justify", lineHeight: 1.5 }),
+  p([text("một\tcột"), { type: "hardBreak" }, text("nền", look({ background: "#ffff00" }))], { indent: 2 }),
+  p([]),
+  { type: "mathBlock", attrs: { latex: "\\frac{1}{2}" } },
+  { type: "bulletList", content: [item(p([text("a")]), { type: "orderedList", content: [item(p([text("b")])), item(p([text("c")]))] }), item(p([text("d")]))] },
+  { type: "orderedList", attrs: { start: 3 }, content: [item(p([text("ba")])), item(p([text("bốn")]))] },
+  { type: "picture", attrs: { file_id: "word-picture-0", alt: "Hình", width_hint: 80, caption: "Hình 1" } },
+  { type: "picture", attrs: { file_id: "word-picture-1", alt: "", width_hint: 100, textAlign: "right" } },
+  { type: "horizontalRule" },
+  { type: "table", content: [{ type: "tableRow", content: [cell("tableCell", p([text("x")], { textAlign: "center" }), p([text("y")])), cell("tableCell", p([math("1")]))] }] },
+  p([text("hết")]),
+  { type: "pageBreak" },
+  p([text("trang hai")]),
+];
+const picture = { bytes: new Uint8Array([1, 2, 3]), type: "png" as const, width: 100, height: 50 };
+
+test("a document goes out to Word and comes back the same", async () => {
+  schema.nodeFromJSON({ type: "doc", content: WHOLE }).check();
+  const paper = { width: 297, height: 210, margins: { top: 20, right: 15, bottom: 20, left: 30 } };
+  const { bytes, notes } = await toDocx({ type: "doc", content: WHOLE }, new Map([["word-picture-0", picture], ["word-picture-1", { ...picture }]]), paper);
+  assert.deepEqual(notes, []);
+  for (const [name, xml] of unzip(bytes)) if (/xml|rels/.test(name)) wellFormed(xml.replace(/<\?xml.*?\?>/, ""));
+  const file = await readDocx(bytes);
+  assert.deepEqual(file.paper, paper);
+  const { content, pictures } = toNodes(file.lines);
+  assert.deepEqual(content, WHOLE);
+  assert.equal(pictures.length, 2);
+  schema.nodeFromJSON({ type: "doc", content }).check();
 });
 
-test("columns, answers and file names", () => {
-  const with4 = (blocks: Block[]) => Array.from({ length: 4 }, () => ({ blocks }));
-  assert.equal(columnsFor(with4([math("\\frac{1}{2}")])), 4);
-  assert.equal(columnsFor(with4([text("Tam giác vuông cân tại A")])), 2);
-  assert.equal(columnsFor(with4([text("x".repeat(60))])), 1);
-  assert.equal(columnsFor(with4([{ type: "image", file_id: "1", alt: "a" }])), 1);
-  assert.equal(answerText(item(1, { type: "TRUE_FALSE", key: { statement_truth: { a: true, b: false } } })), "a) Đúng; b) Sai");
-  assert.equal(fileName('Đề 1/2: "A"?. '), "Đề 1 2 A");
+test("what Word cannot hold is said, never dropped in silence", async () => {
+  const { bytes, notes } = await toDocx({ type: "doc", content: [p([math("\\foo")]), { type: "picture", attrs: { file_id: "gone", alt: "Mất" } }, { type: "table", content: [{ type: "tableRow", content: [cell("tableHeader", p([text("h")]))] }] }] });
+  const body = unzip(bytes).get("word/document.xml")!;
+  assert.match(body, /\\foo/);
+  assert.match(body, /\[Hình: Mất\]/);
+  assert.match(body, /<w:tblHeader\/>.*<w:b\/>.*<\/w:tbl><w:p>/);
+  assert.equal(notes.length, 2, notes.join("\n"));
 });

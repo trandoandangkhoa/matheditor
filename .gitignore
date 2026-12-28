@@ -4,5 +4,3 @@ next-env.d.ts
 *.tsbuildinfo
 .env*
 demo/out/
-# Made by demo/make-samples.mjs
-demo/public/

@@ -54,8 +54,8 @@ function gridAt(field: MathfieldElement) {
  * The formula panel (MathLive, loaded only when first opened). Returns LaTeX; nobody has to type it (design U6).
  * `initial` is the formula being edited; `canBlock` is false where a formula cannot have its own line.
  */
-export function MathInput({ insert, close, initial, block, canBlock }: {
-  insert: (latex: string, block: boolean) => void; close: () => void; initial?: string; block: boolean; canBlock: boolean;
+export function MathInput({ insert, close, initial, seed, block, canBlock }: {
+  insert: (latex: string, block: boolean) => void; close: () => void; initial?: string; seed?: string; block: boolean; canBlock: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLTextAreaElement>(null);
@@ -132,7 +132,7 @@ export function MathInput({ insert, close, initial, block, canBlock }: {
   };
 
   // The listeners stay for the life of the field; what they call is that of the last render.
-  const listener = useRef<{ fromField: () => void; show: (next: string) => void; keys: (e: KeyboardEvent) => void; paste: (e: ClipboardEvent) => void } | null>(null);
+  const listener = useRef<{ press: (template: string) => void; fromField: () => void; show: (next: string) => void; keys: (e: KeyboardEvent) => void; paste: (e: ClipboardEvent) => void } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -163,6 +163,7 @@ export function MathInput({ insert, close, initial, block, canBlock }: {
         setState("ready");
         window.mathVirtualKeyboard.addEventListener("geometrychange", resized);
         element.focus();
+        if (seed) listener.current!.press(seed);
       })
       .catch(() => live && setState("failed"));
     return () => {
@@ -172,6 +173,8 @@ export function MathInput({ insert, close, initial, block, canBlock }: {
       window.mathVirtualKeyboard?.removeEventListener("geometrychange", resized);
       window.mathVirtualKeyboard?.hide();
     };
+    // The panel is made anew for each formula.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (under) panel.current?.scrollIntoView({ block: "nearest" });
@@ -258,7 +261,7 @@ export function MathInput({ insert, close, initial, block, canBlock }: {
   };
 
   useEffect(() => {
-    listener.current = { fromField, show, keys, paste };
+    listener.current = { press, fromField, show, keys, paste };
     if (field.current) field.current.readOnly = locked;
   });
 
@@ -380,8 +383,8 @@ export function MathInput({ insert, close, initial, block, canBlock }: {
         <Button variant="secondary" className="ml-auto shrink-0 max-sm:order-first max-sm:ml-0" aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "Thu nhỏ" : "Mở rộng"}</Button>
       </div>
 
-      {/* On a phone the formula comes first and the buttons under it, else they push it out of sight. */}
-      <div id="formula-board" className={`min-w-0 shrink-0 max-sm:order-1 ${board === "none" ? "hidden" : ""}`}>
+      {/* On a phone and beside the page the formula comes first and the buttons under it, else they push it out of sight. */}
+      <div id="formula-board" className={`min-w-0 shrink-0 max-sm:order-1 lg:order-1 ${board === "none" ? "hidden" : ""}`}>
         {board === "symbols" && <FormulaPalette pick={press} disabled={(mode === "visual" && (state !== "ready" || locked))} />}
         {board === "library" && <FormulaLibrary pick={place} current={latest} disabled={(mode === "visual" && (state !== "ready" || locked))} />}
       </div>
@@ -439,7 +442,7 @@ export function MathInput({ insert, close, initial, block, canBlock }: {
       )}
 
       <div role="group" aria-label="Xem trước" className="shrink-0 rounded-lg border border-dashed border-border px-3 py-1">
-        <p className="text-xs text-muted">{broken ? "Xem trước (công thức đúng gần nhất)" : "Xem trước như học sinh thấy"}</p>
+        <p className="text-xs text-muted">{broken ? "Xem trước (công thức đúng gần nhất)" : "Xem trước trên trang"}</p>
         <div className={`formula-line min-h-7 ${expanded ? "text-xl" : ""}`}>
           {!ownLine && <span className="text-muted">Chữ </span>}
           {preview.trim() ? <Formula latex={preview.replace(/\\placeholder(\{\})?/g, "\\square ")} display={ownLine} /> : <span className="text-sm text-muted">(chưa có gì)</span>}
@@ -449,7 +452,7 @@ export function MathInput({ insert, close, initial, block, canBlock }: {
 
       {error && <p role="alert" className="text-sm text-danger">⚠ {error}{broken && mode === "visual" && (locked ? " Hãy sửa ở chế độ LaTeX." : " Hãy xóa phần vừa nhập (Hoàn tác).")}</p>}
 
-      <details className="shrink-0 text-xs text-muted max-sm:order-2">
+      <details className="shrink-0 text-xs text-muted max-sm:order-2 lg:order-2">
         <summary className="flex min-h-11 cursor-pointer items-center">Phím tắt</summary>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
           {SHORTCUTS.map(([keys, what]) => <div key={keys} className="contents"><dt className="font-mono">{keys}</dt><dd>{what}</dd></div>)}

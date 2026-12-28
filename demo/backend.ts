@@ -1,22 +1,34 @@
 // The part of the API the maths tools use, played by the browser itself: the trial site has no server. The tools call
 // /api/... as always; those calls are caught here and kept in IndexedDB. Nothing leaves this computer.
-import type { AnswerKey, Question, QuestionContent } from "@/lib/types";
+import type { DocNode, Paper } from "@/lib/doc-nodes";
 
-type Stored = Omit<Question, "version"> & { at: number; created: number; versions: { content: QuestionContent; answer_key: AnswerKey; change_note: string | null; at: string }[] };
+type Stored = { id: string; title: string; content: DocNode; paper: Paper; updated_at: string; row_version: number };
 type Formula = { id: string; name: string; latex: string; row_version: number; updated_at: string; versions: { version_no: number; name: string; latex: string; created_at: string }[] };
-type Store = "questions" | "files" | "formulas" | "favorites";
+type Store = "documents" | "files" | "formulas" | "favorites";
+/** "questions" is what an earlier version of this site kept; it is left alone. */
+const STORES = ["questions", "files", "formulas", "favorites", "documents"];
 
 const ORG = "demo-school", ME = "demo-teacher";
-const SUBJECTS = [{ id: "math", code: "MATH", name: "Toán" }];
-const GRADES = Array.from({ length: 12 }, (_, i) => ({ id: `grade-${i + 1}`, code: String(i + 1), name: `Khối ${i + 1}` }));
-const LEVELS = [["NB", "Nhận biết"], ["TH", "Thông hiểu"], ["VD", "Vận dụng"], ["VDC", "Vận dụng cao"]].map(([code, name]) => ({ id: code, code, name }));
 
 let opened: Promise<IDBDatabase> | null = null;
 const database = () => (opened ??= new Promise((resolve, reject) => {
-  const request = indexedDB.open("mathplatform-demo", 1);
-  request.onupgradeneeded = () => ["questions", "files", "formulas", "favorites"].forEach((name) => request.result.createObjectStore(name));
-  request.onsuccess = () => resolve(request.result);
-  request.onerror = () => reject(request.error);
+  const request = indexedDB.open("mathplatform-demo", 2);
+  request.onupgradeneeded = () => STORES.filter((name) => !request.result.objectStoreNames.contains(name)).forEach((name) => request.result.createObjectStore(name));
+  request.onsuccess = () => {
+    // A later version of the page in another tab must be able to change the stores.
+    request.result.onversionchange = () => {
+      request.result.close();
+      opened = null;
+    };
+    resolve(request.result);
+  };
+  const fail = () => {
+    opened = null;
+    reject(request.error ?? new Refusal(503, "SERVICE_UNAVAILABLE"));
+  };
+  request.onerror = fail;
+  // Another tab still runs the earlier version of this page.
+  request.onblocked = fail;
 }));
 
 /** One step on one store, done when it is safely written. */
@@ -34,11 +46,6 @@ const all = <T,>(store: Store) => step<T[]>(store, "readonly", (s) => s.getAll()
 const put = (store: Store, id: string, value: unknown) => step(store, "readwrite", (s) => s.put(value, id));
 const remove = (store: Store, id: string) => step(store, "readwrite", (s) => s.delete(id));
 
-export async function clearAll() {
-  for (const store of ["questions", "files", "formulas", "favorites"] as const) await step(store, "readwrite", (s) => s.clear());
-  for (const key of Object.keys(localStorage)) if (key.startsWith("mp.")) localStorage.removeItem(key);
-}
-
 const shown = new Map<string, string>();
 async function urlOf(id: string) {
   if (!shown.has(id)) {
@@ -53,7 +60,7 @@ async function withPictures<T>(value: T): Promise<T> {
   if (Array.isArray(value)) return Promise.all(value.map(withPictures)) as Promise<T>;
   if (!value || typeof value !== "object") return value;
   const copy = Object.fromEntries(await Promise.all(Object.entries(value).map(async ([k, v]) => [k, await withPictures(v)])));
-  if (copy.type === "image" && typeof copy.file_id === "string") copy.url = await urlOf(copy.file_id);
+  if (typeof copy.file_id === "string") copy.url = await urlOf(copy.file_id);
   return copy as T;
 }
 
@@ -73,15 +80,11 @@ async function answer(path: string, method: string, body: Record<string, unknown
     if (version !== null && version !== `"${row.row_version}"`) throw new Refusal(412, "CONCURRENCY_CONFLICT");
   };
   const parts = path.split("/");
-  const [kind, id, part, number, last] = parts;
+  const [kind, id, part] = parts;
 
   if (path === "auth/refresh") return { access_token: "demo" };
   if (path === "me") return { id: ME, full_name: "Người dùng thử", email: null, phone: null, date_of_birth: null, row_version: 1 };
   if (path === "organizations") return page([{ id: ORG, name: "Bản dùng thử", code: "demo", org_type: "SCHOOL", status: "ACTIVE", member_status: "ACTIVE", roles: ["TEACHER"] }]);
-  if (path === "subjects") return SUBJECTS;
-  if (path === "subjects/grade-levels") return GRADES;
-  if (path === "subjects/cognitive-levels") return LEVELS;
-  if (kind === "subjects" && part === "curricula") return page([]);
 
   if (kind === "files") {
     if (method === "POST" && !id) {
@@ -92,40 +95,18 @@ async function answer(path: string, method: string, body: Record<string, unknown
     if (part === "download-url") return { url: must(await urlOf(id)) };
   }
 
-  if (kind === "questions") {
-    const meta = () => ({
-      grade_level: GRADES.find((g) => g.id === body!.grade_level_id) ?? null, cognitive_level: LEVELS.find((l) => l.code === body!.cognitive_level_code) ?? null,
-      difficulty: (body!.difficulty as number) ?? null, default_score: body!.default_score as number, tags: (body!.tags as string[]) ?? [],
-    });
-    const view = async ({ versions, ...q }: Stored, no = versions.length) => ({ ...q, latest_version_no: versions.length, version: { version_no: no, content: await withPictures(versions[no - 1].content) } });
-    if (!id) {
-      if (method === "GET") return page(await Promise.all((await all<Stored>("questions")).sort((a, b) => a.created - b.created).map((q) => view(q))));
-      const made: Stored = {
-        id: crypto.randomUUID(), code: null, question_type: String(body!.question_type), status: "DRAFT", visibility: "PRIVATE", subject_id: String(body!.subject_id), ...meta(), nodes: [], can_edit: true,
-        current_version_no: 0, latest_version_no: 1, row_version: 1, at: Date.now(), created: performance.timeOrigin + performance.now(),
-        versions: [{ content: body!.content as QuestionContent, answer_key: body!.answer_key as AnswerKey, change_note: null, at: now }],
-      };
-      await put("questions", made.id, made);
-      return { id: made.id, row_version: 1 };
-    }
-    const question = must(await get<Stored>("questions", id));
-    if (method === "DELETE") return void (await remove("questions", id));
-    if (method !== "GET") current(question);
-    const save = async (next: Partial<Stored>) => {
-      const saved = { ...question, ...next, at: Date.now(), row_version: question.row_version + 1 };
-      await put("questions", id, saved);
-      return saved;
-    };
-    if (!part) return method === "PATCH" ? view(await save(meta())) : view(question);
-    if (part === "versions" && !number) {
-      if (method === "GET") return question.versions.map((v, i) => ({ version_no: i + 1, created_at: v.at, created_by: ME, change_note: v.change_note, published_at: null, used_in_assessments: 0 })).reverse();
-      const saved = await save({ versions: [...question.versions, { content: body!.content as QuestionContent, answer_key: body!.answer_key as AnswerKey, change_note: (body!.change_note as string) ?? null, at: now }] });
-      return { version_no: saved.versions.length, version_id: `${id}-${saved.versions.length}`, row_version: saved.row_version };
-    }
-    if (part === "versions") {
-      const found = must(question.versions[Number(number) - 1]);
-      return last === "answer-key" ? { version_no: Number(number), answer_key: await withPictures(found.answer_key), revision_no: 1 } : { version_no: Number(number), content: await withPictures(found.content) };
-    }
+  if (kind === "documents") {
+    if (!id) return page((await all<Stored>("documents")).map(({ id, title, updated_at }) => ({ id, title, updated_at })).sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
+    const kept = await get<Stored>("documents", id);
+    if (method === "GET") return withPictures(must(kept));
+    if (method === "DELETE") return void (await remove("documents", id));
+    // The page names a new document itself: version 0 is one that is not here yet.
+    current({ row_version: kept?.row_version ?? 0 });
+    // The addresses of pictures live only as long as the page.
+    const content = JSON.parse(JSON.stringify(body!.content), (key, value) => (key === "url" ? undefined : value)) as DocNode;
+    const next: Stored = { id, title: String(body!.title), content, paper: body!.paper as Paper, updated_at: now, row_version: (kept?.row_version ?? 0) + 1 };
+    await put("documents", id, next);
+    return { row_version: next.row_version };
   }
 
   if (kind === "formulas") {

@@ -3,8 +3,8 @@ import "./demo.css";
 import { Frame } from "../frame";
 
 export const metadata: Metadata = {
-  title: "Bộ công cụ soạn Toán (dùng thử)",
-  description: "Soạn công thức, vẽ hình, nhập đề Word có MathType, xuất Word và PDF. Chạy hoàn toàn trong trình duyệt.",
+  title: "Soạn thảo Toán (dùng thử)",
+  description: "Soạn văn bản có công thức, đồ thị, hình vẽ và bảng biến thiên; mở và lưu tệp Word có MathType. Chạy hoàn toàn trong trình duyệt.",
   referrer: "no-referrer",
 };
 

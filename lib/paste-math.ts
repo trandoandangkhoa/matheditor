@@ -2,7 +2,7 @@
 import { checkLatex } from "./latex-check.ts";
 import { splitMath, type Segment } from "./math.ts";
 import { emptyReport, readFormula, type PasteReport } from "./office-math.ts";
-import type { DocNode } from "./question-doc.ts";
+import type { DocNode } from "./doc-nodes.ts";
 
 /** The pieces of a text, or null when it holds no formula. "Giá $5 và $10" is money: a formula has no space inside its dollar signs. */
 export function mathPieces(text: string): Segment[] | null {

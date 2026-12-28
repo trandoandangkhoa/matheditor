@@ -1,18 +1,31 @@
 // A Word file as lines of text, formulas, pictures and tables: the way back of docx.ts. Everything happens in the
 // browser. Plain functions: node:test loads them.
-import type { Block, Mark, Segment } from "./blocks.ts";
+import { DEFAULT_FONT, SIZES, type DocNode, type Look, type Paper } from "./doc-nodes.ts";
+import { fontName } from "./doc-schema.ts";
 import { equationObject, oleStream, symbolLetter } from "./mtef.ts";
 import { els, emptyReport, isEl, MATHTYPE_MARK, parse, readFormula, type El, type PasteReport } from "./office-math.ts";
 import { mathPieces } from "./paste-math.ts";
 
 /** A picture as it stands in the file; `crop` are the parts cut off at each side, from 0 to 1. */
 export type WordPicture = { part: string; alt?: string; width?: number; crop?: { left: number; top: number; right: number; bottom: number } };
-/** `hot`: underlined, coloured or highlighted, which is how teachers mark the right answer. */
-export type Run = ((Segment & { block?: true }) | ({ t: "image" } & WordPicture)) & { hot?: true };
+/** Marks by the names the editor has for them, in its order. */
+type Mark = "bold" | "italic" | "strike" | "underline" | "subscript" | "superscript";
+export type Run =
+  | { t: "text"; v: string; marks?: Mark[]; look?: Look }
+  | { t: "math"; latex: string; block?: true }
+  | ({ t: "image" } & WordPicture)
+  /** A new page starts here. */
+  | { t: "break" };
 export type WordLine =
-  | { kind: "text"; runs: Run[]; align?: "center" | "right"; /** What automatic numbering writes in front. */ label?: string; bullet?: true }
+  | {
+    kind: "text"; runs: Run[]; align?: "center" | "right" | "justify"; style?: "title" | 1 | 2 | 3; line?: number; indent?: number;
+    /** What automatic numbering writes in front, and how deep it stands. */
+    label?: string; bullet?: true; level?: number;
+    /** Nothing but a line under it. */
+    rule?: true;
+  }
   | { kind: "table"; rows: WordLine[][][] };
-export type WordFile = { lines: WordLine[]; media: Map<string, Uint8Array>; report: WordReport };
+export type WordFile = { lines: WordLine[]; media: Map<string, Uint8Array>; report: WordReport; paper?: Paper };
 /** What did not come over whole. Nothing is lost in silence. */
 export type WordReport = PasteReport & { equations: number; drawings: number; fields: number; notes: number; oldFonts: boolean };
 
@@ -82,14 +95,26 @@ const find = (el: El, tag: string): El | undefined => {
   }
   return undefined;
 };
-const ORDER: Mark[] = ["bold", "italic", "underline", "sub", "sup"];
+const ORDER: Mark[] = ["bold", "italic", "strike", "underline", "subscript", "superscript"];
 
-/** Written colours that are only black or grey say nothing. */
-function coloured(properties: El | undefined) {
-  const color = val(properties, "w:color") ?? "";
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(color.slice(i, i + 2), 16));
-  const vivid = /^[0-9a-f]{6}$/i.test(color) && Math.max(r, g, b) - Math.min(r, g, b) > 90;
-  return vivid || !["none", undefined].includes(val(properties, "w:highlight"));
+/** The pens of Word by name. */
+const HIGHLIGHT: Record<string, string> = {
+  yellow: "#ffff00", green: "#00ff00", cyan: "#00ffff", magenta: "#ff00ff", blue: "#0000ff", red: "#ff0000", darkBlue: "#000080", darkCyan: "#008080",
+  darkGreen: "#008000", darkMagenta: "#800080", darkRed: "#800000", darkYellow: "#808000", darkGray: "#808080", lightGray: "#c0c0c0", black: "#000000",
+};
+/** Colour, size and font as written on a run; `plain` is what the whole file has, which need not be written on it. */
+function lookOf(properties: El | undefined, plain: Look = {}): Look | undefined {
+  const color = (value: string | undefined, none: string) => (value && /^[0-9a-f]{6}$/i.test(value) && value.toLowerCase() !== none ? `#${value.toLowerCase()}` : undefined);
+  const points = Number(val(properties, "w:sz")) / 2;
+  const fonts = child(properties, "w:rFonts")?.attrs ?? {};
+  const look: Look = {
+    color: color(val(properties, "w:color"), "000000"),
+    background: HIGHLIGHT[val(properties, "w:highlight") ?? ""] ?? color(child(properties, "w:shd")?.attrs["w:fill"], "ffffff"),
+    size: points >= 1 && points <= 400 ? points : plain.size,
+    font: fontName(fonts["w:ascii"] ?? fonts["w:hAnsi"] ?? "") ?? plain.font,
+  };
+  const said = Object.entries(look).filter(([, v]) => v);
+  return said.length ? Object.fromEntries(said) : undefined;
 }
 
 type Level = { format: string; text: string; start: number };
@@ -144,7 +169,7 @@ class Numbering {
   }
 
   /** The number of a paragraph, of its own or of its style. */
-  label(properties: El | undefined): { label?: string; bullet?: true } {
+  label(properties: El | undefined): { label?: string; bullet?: true; level?: number } {
     let numbering = child(properties, "w:numPr");
     const seen = new Set<string>();
     for (let style = val(properties, "w:pStyle"); !numbering && style && !seen.has(style); style = val(this.styles.get(style), "w:basedOn")) {
@@ -156,7 +181,7 @@ class Numbering {
     const levels = id ? this.levels.get(id) : undefined;
     const level = levels?.[at];
     if (!id || !levels || !level) return {};
-    if (level.format === "bullet") return { bullet: true };
+    if (level.format === "bullet") return { bullet: true, ...(at ? { level: at } : {}) };
     const key = this.abstractOf.get(id)!;
     const counts = this.counts.get(key) ?? [];
     this.counts.set(key, counts);
@@ -166,7 +191,7 @@ class Numbering {
       const other = levels[Number(n) - 1];
       return other ? Numbering.write(counts[Number(n) - 1] ?? other.start, other.format) : "";
     });
-    return label ? { label } : {};
+    return label ? { label, ...(at ? { level: at } : {}) } : {};
   }
 }
 
@@ -177,14 +202,19 @@ class Reader {
   private links: Map<string, string>;
   private parts: Map<string, Uint8Array>;
   private numbering: Numbering;
+  private styles: Map<string, El>;
+  /** How text looks where nothing is written on it. */
+  private plain: Look;
   /** Paragraphs of text boxes, put after the paragraph they hang on. */
   private boxes: WordLine[] = [];
 
-  constructor(xml: string, links: Map<string, string>, parts: Map<string, Uint8Array>, numbering: Numbering) {
+  constructor(xml: string, links: Map<string, string>, parts: Map<string, Uint8Array>, numbering: Numbering, styles: Map<string, El>, plain: Look) {
     this.xml = xml;
     this.links = links;
     this.parts = parts;
     this.numbering = numbering;
+    this.styles = styles;
+    this.plain = plain;
   }
 
   lines(el: El, depth = 0): WordLine[] {
@@ -212,8 +242,23 @@ class Reader {
 
   private paragraph(p: El): WordLine {
     const properties = child(p, "w:pPr");
-    const jc = val(properties, "w:jc");
-    return { kind: "text", runs: tidy(this.runs(p)), ...(jc === "center" ? { align: "center" as const } : jc === "right" || jc === "end" ? { align: "right" as const } : {}), ...this.numbering.label(properties) };
+    const jc = val(properties, "w:jc") ?? "";
+    const align = ({ center: "center", right: "right", end: "right", both: "justify" } as const)[jc];
+    const id = val(properties, "w:pStyle") ?? "";
+    const named = (val(this.styles.get(id), "w:name") ?? id).toLowerCase();
+    const heading = /^heading ?([1-9])$/.exec(named)?.[1];
+    const style = named === "title" ? "title" : heading ? (Math.min(Number(heading), 3) as 1 | 2 | 3) : undefined;
+    const spacing = child(properties, "w:spacing")?.attrs ?? {};
+    const line = (spacing["w:lineRule"] ?? "auto") === "auto" ? Math.round((Number(spacing["w:line"] ?? 0) / 240) * 100) / 100 : 0;
+    const numbered = this.numbering.label(properties);
+    const side = child(properties, "w:ind")?.attrs ?? {};
+    const indent = numbered.label || numbered.bullet ? 0 : Math.min(Math.max(Math.round(Number(side["w:left"] ?? side["w:start"] ?? 0) / 720), 0), 8);
+    // A heading has its own size: that of the file is for running text.
+    const runs = tidy(this.runs(p, style ? {} : this.plain));
+    return {
+      kind: "text", runs, ...(align ? { align } : {}), ...(style ? { style } : {}), ...(line >= 0.5 && line <= 5 ? { line } : {}), ...(indent ? { indent } : {}), ...numbered,
+      ...(!runs.length && child(child(properties, "w:pBdr"), "w:bottom") ? { rule: true as const } : {}),
+    };
   }
 
   private formula(markup: string, block: boolean): Run[] {
@@ -221,7 +266,7 @@ class Reader {
     return "latex" in read ? [{ t: "math", latex: read.latex, ...(block ? { block: true as const } : {}) }] : read.text ? [{ t: "text", v: read.text }] : [];
   }
 
-  private runs(el: El): Run[] {
+  private runs(el: El, plain: Look = {}): Run[] {
     const out: Run[] = [];
     // Between "begin" and "separate" stands the code of a field, not its text.
     let field = 0;
@@ -244,7 +289,7 @@ class Reader {
                 }
               },
               code: (text) => (code += text), hidden: () => field > 0,
-            });
+            }, plain);
             break;
           case "m:oMathPara":
             els(kid).filter((k) => k.tag === "m:oMath").forEach((k) => out.push(...this.formula(this.source(k), true)));
@@ -268,21 +313,21 @@ class Reader {
     return this.xml.slice(el.from, el.to).replace(/<w:(del|moveFrom)\s[\s\S]*?<\/w:\1>/g, "");
   }
 
-  private run(run: El, out: Run[], field: { mark: (type?: string) => void; code: (text: string) => void; hidden: () => boolean }) {
+  private run(run: El, out: Run[], field: { mark: (type?: string) => void; code: (text: string) => void; hidden: () => boolean }, plain: Look) {
     const properties = child(run, "w:rPr");
     if (on(properties, "w:vanish")) return;
     const fonts = child(properties, "w:rFonts")?.attrs ?? {};
     const font = fonts["w:ascii"] ?? fonts["w:hAnsi"] ?? "";
     const align = val(properties, "w:vertAlign");
-    const has: Record<Mark, boolean> = { bold: on(properties, "w:b"), italic: on(properties, "w:i"), underline: on(properties, "w:u"), sub: align === "subscript", sup: align === "superscript" };
+    const has: Record<Mark, boolean> = { bold: on(properties, "w:b"), italic: on(properties, "w:i"), strike: on(properties, "w:strike"), underline: on(properties, "w:u"), subscript: align === "subscript", superscript: align === "superscript" };
     const marks = ORDER.filter((m) => has[m]);
-    const hot = has.underline || coloured(properties) ? { hot: true as const } : {};
+    const look = lookOf(properties, plain);
     const write = (raw: string) => {
       const text = raw.replace(/[\u200b\u200c\ufeff\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").replace(/\u00ad/g, "");
       if (!text || field.hidden()) return;
       if (/^(\.Vn|VNI[- ])/i.test(font) && /[^\x00-\x7f]/.test(text)) this.report.oldFonts = true;
       const v = on(properties, "w:caps") ? text.toLocaleUpperCase("vi") : text;
-      out.push({ ...(!marks.length ? { t: "text", v } : marks.join() === "bold" ? { t: "bold", v } : { t: "text", v, marks }), ...hot });
+      out.push({ t: "text", v, ...(marks.length ? { marks } : {}), ...(look ? { look } : {}) });
     };
     const inside = (el: El) => {
       for (const kid of els(el)) {
@@ -299,7 +344,10 @@ class Reader {
             break;
           }
           case "w:tab": case "w:ptab": write("\t"); break;
-          case "w:br": case "w:cr": if (!/^(page|column)$/.test(kid.attrs["w:type"] ?? "")) write("\n"); break;
+          case "w:br": case "w:cr": 
+            if (kid.attrs["w:type"] === "page") out.push({ t: "break" });
+            else if (kid.attrs["w:type"] !== "column") write("\n");
+            break;
           case "w:noBreakHyphen": write("-"); break;
           case "w:fldChar": field.mark(kid.attrs["w:fldCharType"]); break;
           case "w:instrText": field.code(kid.kids.filter((k) => !isEl(k)).join("")); break;
@@ -363,7 +411,7 @@ class Reader {
   }
 }
 
-const same = (a: Run, b: Run) => "v" in a && "v" in b && a.t === b.t && !!a.hot === !!b.hot && ("marks" in a ? a.marks?.join() : "") === ("marks" in b ? b.marks?.join() : "");
+const same = (a: Run, b: Run) => a.t === "text" && b.t === "text" && a.marks?.join() === b.marks?.join() && JSON.stringify(a.look) === JSON.stringify(b.look);
 
 /** Neighbours in one style are one run, letters and their accents are one sign, and LaTeX between dollar signs is a formula. */
 function tidy(runs: Run[]): Run[] {
@@ -392,6 +440,21 @@ function relations(xml: string | undefined) {
   return out;
 }
 
+/** The paper of the last section, which most files have only one of. */
+function paperOf(body: El): { paper?: Paper } {
+  const section = child(body, "w:sectPr");
+  const [page, edge] = [child(section, "w:pgSz")?.attrs, child(section, "w:pgMar")?.attrs];
+  const mm = (value: string | undefined, least: number, most: number, otherwise: number) => {
+    const found = Math.round((Math.abs(Number(value)) / 1440) * 25.4);
+    return value !== undefined && found >= least && found <= most ? found : otherwise;
+  };
+  if (!page) return {};
+  const [width, height] = [mm(page["w:w"], 80, 600, 210), mm(page["w:h"], 80, 600, 297)];
+  // The margins never leave less than a third of the paper for the text.
+  const side = (name: string, whole: number) => mm(edge?.[`w:${name}`], 0, Math.floor(whole / 3), 20);
+  return { paper: { width, height, margins: { top: side("top", height), right: side("right", width), bottom: side("bottom", height), left: side("left", width) } } };
+}
+
 export async function readDocx(file: Uint8Array): Promise<WordFile> {
   if (file.length > MAX_FILE) throw new UnreadableFile("Tệp lớn hơn 50 MB. Hãy chia thành nhiều tệp nhỏ.");
   if (file.length > 4 && file[0] === 0xd0 && file[1] === 0xcf)
@@ -408,100 +471,123 @@ export async function readDocx(file: Uint8Array): Promise<WordFile> {
   if (!xml || !body) throw new UnreadableFile("Tệp bị hỏng hoặc không phải tệp Word (.docx).");
   const styles = text("word/styles.xml");
   const named = new Map(styles ? els(find(parse(styles), "w:styles") ?? body).filter((k) => k.tag === "w:style").map((k) => [k.attrs["w:styleId"], k]) : []);
-  const reader = new Reader(xml, relations(text("word/_rels/document.xml.rels")), parts, new Numbering(text("word/numbering.xml"), named));
+  const sheet = styles ? find(parse(styles), "w:docDefaults") : undefined;
+  const normal = [...named.values()].find((k) => k.attrs["w:type"] === "paragraph" && /^(1|true|on)$/.test(k.attrs["w:default"] ?? ""));
+  const plain = lookOf(child(normal, "w:rPr"), lookOf(sheet && find(sheet, "w:rPr"))) ?? {};
+  // What the page has anyway is not written on every run.
+  const base: Look = { ...(plain.size && plain.size !== SIZES.text ? { size: plain.size } : {}), ...(plain.font && plain.font !== DEFAULT_FONT ? { font: plain.font } : {}) };
+  const reader = new Reader(xml, relations(text("word/_rels/document.xml.rels")), parts, new Numbering(text("word/numbering.xml"), named), named, base);
   const lines = reader.lines(body);
-  return { lines, media: new Map([...reader.used].map((name) => [name, parts.get(name)!])), report: reader.report };
+  return { ...paperOf(body), lines, media: new Map([...reader.used].map((name) => [name, parts.get(name)!])), report: reader.report };
 }
 
-/** A picture block still to be uploaded: its file_id starts with this, followed by a number. */
+/** A picture still to be stored: its file_id starts with this, followed by its place in `pictures`. */
 export const PENDING = "word-picture-";
 
-/** Lines as the blocks of a question. `pictures` collects what has to be uploaded; places in it are the file_ids. */
-export function toBlocks(lines: WordLine[], pictures: WordPicture[]): Block[] {
-  const out: Block[] = [];
-  /** Text of a list item or a cell, on one line of segments. */
-  const segments = (runs: Run[]): Segment[] => {
-    const clean = runs.flatMap((run): Segment[] => {
-      if (run.t === "image") return [];
-      if (run.t === "math") return [{ t: "math", latex: run.latex }];
-      // The API takes 5000 characters in one piece.
-      return (run.v.match(/[\s\S]{1,5000}/g) ?? []).map((v): Segment => (run.t === "bold" ? { t: "bold", v } : { t: "text", v, ...(run.marks ? { marks: run.marks } : {}) }));
-    });
-    const merged: Segment[] = [];
-    for (const s of clean) {
-      const last = merged.at(-1);
-      if (last && last.t !== "math" && s.t !== "math" && same(last, s) && last.v.length + s.v.length <= 5000) merged[merged.length - 1] = { ...last, v: last.v + s.v };
-      else merged.push(s);
-    }
-    const trim = (at: number, how: "trimStart" | "trimEnd") => {
-      for (let s = merged.at(at); s && s.t !== "math"; s = merged.at(at)) {
-        const v = s.v[how]();
-        if (v) return void (merged[at < 0 ? merged.length + at : at] = { ...s, v });
-        merged.splice(at, 1);
-      }
-    };
-    trim(0, "trimStart");
-    trim(-1, "trimEnd");
-    return merged;
+/** Lines as the content of a document. */
+export function toNodes(lines: WordLine[]): { content: DocNode[]; pictures: WordPicture[] } {
+  const out: DocNode[] = [];
+  const pictures: WordPicture[] = [];
+  /** The lists still going on, the outermost first. */
+  let open: DocNode[] = [];
+
+  const inline = (runs: Run[]): DocNode[] => runs.flatMap((run): DocNode[] => {
+    if (run.t === "math") return [{ type: "mathInline", attrs: { latex: run.latex } }];
+    if (run.t !== "text") return [];
+    const names = [...(run.look ? [{ type: "textStyle", attrs: { ...run.look } }] : []), ...(run.marks ?? []).map((type) => ({ type }))];
+    const marks = names.length ? { marks: names } : {};
+    return run.v.split("\n").flatMap((text, i) => [...(i ? [{ type: "hardBreak", ...marks }] : []), ...(text ? [{ type: "text", text, ...marks }] : [])]);
+  });
+  const block = (type: string, content: DocNode[], attrs: Record<string, unknown> = {}): DocNode => {
+    const said = Object.entries(attrs).filter(([, v]) => v);
+    return { type, ...(said.length ? { attrs: Object.fromEntries(said) } : {}), ...(content.length ? { content } : {}) };
   };
-  const image = ({ part, alt, width, crop }: WordPicture) => {
+  const image = ({ part, alt, width, crop }: WordPicture, align?: string) => {
     const at = pictures.push({ part, ...(crop ? { crop } : {}) }) - 1;
-    out.push({ type: "image", file_id: PENDING + at, alt: alt ?? "", ...(width ? { width_hint: width } : {}) });
+    out.push({ type: "picture", attrs: { file_id: PENDING + at, alt: alt ?? "", ...(width ? { width_hint: width } : {}), ...(align === "center" ? {} : { textAlign: align === "right" ? "right" : "left" }) } });
   };
-  /** One text block per 200 segments, as the API takes them. */
-  const text = (list: Segment[], align?: "center" | "right") => {
-    for (let i = 0; i < list.length; i += 200) out.push({ type: "text", segments: list.slice(i, i + 200), ...(align ? { align } : {}) });
+  const named = (line: WordLine & { kind: "text" }): Run[] => (line.label ? [{ t: "text", v: `${line.label} ` }, ...line.runs] : line.bullet ? [{ t: "text", v: "• " }, ...line.runs] : line.runs);
+
+  /** Puts a line into the list it goes on with, or starts one. */
+  const listed = (line: WordLine & { kind: "text" }, content: DocNode[]) => {
+    const number = line.bullet ? 0 : parseInt(line.label!);
+    const type = line.bullet ? "bulletList" : "orderedList";
+    const depth = Math.min(line.level ?? 0, open.length);
+    const item: DocNode = { type: "listItem", content: [block("paragraph", content, { textAlign: line.align, lineHeight: line.line })] };
+    const going = open[depth];
+    open = open.slice(0, depth);
+    if (going?.type === type && (line.bullet || Number(going.attrs?.start ?? 1) + going.content!.length === number)) {
+      going.content!.push(item);
+      open.push(going);
+      return;
+    }
+    const list: DocNode = { type, ...(line.bullet || number === 1 ? {} : { attrs: { start: number } }), content: [item] };
+    if (depth) open[depth - 1].content!.at(-1)!.content!.push(list);
+    else out.push(list);
+    open.push(list);
   };
 
   for (const line of lines) {
     if (line.kind === "table") {
-      const cells = line.rows.map((row) => row.map((cell) => {
-        const runs = cell.flatMap((l, i): Run[] => (l.kind === "text" ? [...(i ? [{ t: "text" as const, v: "\n" }] : []), ...(l.label ? [{ t: "text" as const, v: `${l.label} ` }] : []), ...l.runs]
-          // A table in a cell: its words stay, its lines cannot.
-          : l.rows.flatMap((r) => [{ t: "text" as const, v: "\n" }, ...r.flatMap((c) => c.flatMap((x) => (x.kind === "text" ? [...x.runs, { t: "text" as const, v: "  " }] : [])))])));
-        return runs;
-      })).filter((row) => row.length);
-      const width = Math.min(Math.max(0, ...cells.map((r) => r.length)), 20);
+      open = [];
+      const cells = line.rows.filter((row) => row.length);
+      const width = Math.max(0, ...cells.map((r) => r.length));
       if (!width) continue;
-      for (let i = 0; i < cells.length; i += 50) out.push({ type: "table", rows: cells.slice(i, i + 50).map((row) => Array.from({ length: width }, (_, c) => segments(row[c] ?? []).slice(0, 200))) });
+      const cell = (inside: WordLine[] = []): DocNode => {
+        const paragraphs = inside.flatMap((l): DocNode[] => (l.kind === "text" ? [block("paragraph", inline(named(l)), { textAlign: l.align, lineHeight: l.line })]
+          // A table in a cell: its words stay, its lines cannot.
+          : l.rows.map((r) => block("paragraph", inline(r.flatMap((c) => c.flatMap((x): Run[] => (x.kind === "text" ? [...named(x), { t: "text", v: "  " }] : []))))))));
+        return { type: "tableCell", content: paragraphs.length ? paragraphs : [{ type: "paragraph" }] };
+      };
+      out.push({ type: "table", content: cells.map((row) => ({ type: "tableRow", content: Array.from({ length: width }, (_, c) => cell(row[c])) })) });
       // A cell holds only text: its pictures follow the table.
-      cells.flat(2).forEach((run) => run.t === "image" && image(run));
+      cells.flat(2).forEach((l) => l.kind === "text" && l.runs.forEach((run) => run.t === "image" && image(run, "center")));
       continue;
     }
-    const inline = line.runs.filter((r) => r.t !== "image");
+    if (line.rule) {
+      open = [];
+      out.push({ type: "horizontalRule" });
+      continue;
+    }
     // Centred words in italics right under a picture are its caption: docx.ts writes them so.
     const above = out.at(-1);
-    if (above?.type === "image" && !above.caption && line.align === "center" && inline.length && inline.length === line.runs.length && inline.every((r) => r.t === "text" && r.marks?.join() === "italic")) {
-      above.caption = inline.map((r) => (r.t === "text" ? r.v : "")).join("").trim().slice(0, 500);
+    if (above?.type === "picture" && !above.attrs!.caption && line.align === "center" && line.runs.length && line.runs.every((r) => r.t === "text" && r.marks?.join() === "italic")) {
+      above.attrs!.caption = line.runs.map((r) => (r.t === "text" ? r.v : "")).join("").trim().slice(0, 500);
       continue;
     }
-    if (line.bullet || /^\d+[.)]$/.test(line.label ?? "")) {
-      const item = segments(inline);
-      const last = out.at(-1);
-      const ordered = !line.bullet;
-      const number = ordered ? parseInt(line.label!) : 0;
-      if (item.length) {
-        // Our lists always start from 1: a number that would change is written as text.
-        if (last?.type === "list" && last.ordered === ordered && last.items.length < 50 && (!ordered || last.items.length === number - 1)) last.items.push(item);
-        else if (!ordered || number === 1) out.push({ type: "list", ordered, items: [item] });
-        else text([{ t: "text", v: `${line.label} ` }, ...item]);
+    const inList = !line.style && (line.bullet || /^\d+[.)]$/.test(line.label ?? ""));
+    if (!inList) open = [];
+    let part: Run[] = inList ? [] : named(line);
+    let wrote = false;
+    const flush = (last = false) => {
+      // An empty line is kept; the gap beside a picture or a formula of its own is not a line.
+      if (part.some((r) => r.t !== "text" || r.v.trim()) || (last && !wrote)) {
+        const content = inline(part);
+        if (inList && !wrote) listed(line, content);
+        else out.push(block(line.style === "title" ? "title" : line.style ? "heading" : "paragraph", content, { ...(typeof line.style === "number" ? { level: line.style } : {}), textAlign: line.align, lineHeight: line.line, indent: line.indent }));
       }
-    } else {
-      let part: Run[] = line.label ? [{ t: "text", v: `${line.label} ` }] : [];
-      for (const run of inline) {
-        if (run.t === "math" && run.block) {
-          text(segments(part), line.align);
-          part = [];
-          out.push({ type: "math_block", latex: run.latex });
-        } else part.push(run);
+      wrote = true;
+      part = [];
+    };
+    if (inList) part = [...line.runs];
+    const pieces = part;
+    part = [];
+    for (const run of pieces) {
+      const apart = run.t === "image" || run.t === "break" || (run.t === "math" && run.block);
+      if (!apart) {
+        part.push(run);
+        continue;
       }
-      text(segments(part), line.align);
+      flush();
+      open = [];
+      if (run.t === "image") image(run, line.align);
+      else if (run.t === "math") out.push({ type: "mathBlock", attrs: { latex: run.latex } });
+      else out.push({ type: "pageBreak" });
     }
-    line.runs.forEach((run) => run.t === "image" && image(run));
+    flush(true);
   }
-  return out;
+  return { content: out, pictures };
 }
-
 /** What the teacher should know about the file as a whole. */
 export function wordNotes(report: WordReport): string[] {
   const { failed, changed, mathtype, drawings, fields, notes, oldFonts } = report;

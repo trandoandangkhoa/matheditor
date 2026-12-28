@@ -1,5 +1,5 @@
 // Word files made by hand, the ways teachers write them, each with what must be read from it. word-samples.test.ts
-// checks them; the trial site offers them for download. Not part of the app itself.
+// checks them. Not part of the app itself.
 import { zip } from "./docx.ts";
 import { toOmml } from "./omml.ts";
 

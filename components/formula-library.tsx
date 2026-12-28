@@ -70,7 +70,7 @@ export function FormulaLibrary({ pick, current, disabled }: { pick: (latex: stri
     setForm({ ...form!, latex });
   };
   const remove = (stored: StoredFormula) =>
-    confirm(`Xóa "${stored.name}" khỏi thư viện? Các câu hỏi đã dùng công thức này không bị ảnh hưởng.`) && run(() => api(`formulas/${stored.id}`, { method: "DELETE", version: stored.row_version }));
+    confirm(`Xóa "${stored.name}" khỏi thư viện? Các tài liệu đã dùng công thức này không bị ảnh hưởng.`) && run(() => api(`formulas/${stored.id}`, { method: "DELETE", version: stored.row_version }));
   const star = (key: string) => run(() => api(`formulas/favorites/${encodeURIComponent(key)}`, { method: favorites.has(key) ? "DELETE" : "PUT" }));
   const openHistory = async (of: StoredFormula) => {
     setFailure("");

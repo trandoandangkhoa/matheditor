@@ -7,7 +7,7 @@ import { Button } from "./ui";
 
 // The picture on a button is drawn once for the life of the page.
 const drawn = new Map<string, string>();
-const draw = (latex: string) => {
+export const draw = (latex: string) => {
   let html = drawn.get(latex);
   if (!html) drawn.set(latex, (html = katex.renderToString(latex, { throwOnError: false, strict: "ignore" })));
   return { __html: html };

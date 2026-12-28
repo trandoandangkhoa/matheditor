@@ -16,7 +16,7 @@ export type DrawingDialogProps = {
 };
 
 /**
- * What the drawing dialogs share: the description that follows the figure until edited, and "Chèn vào đề".
+ * What the drawing dialogs share: the description that follows the figure until edited, and "Chèn vào trang".
  * The dialog closes itself once `insert` has succeeded.
  */
 export function useDrawingInsert(
@@ -47,12 +47,12 @@ export function useDrawingInsert(
 export function DrawingFooter({ form, valid, submit }: { form: ReturnType<typeof useDrawingInsert>; valid: boolean; submit: () => void }) {
   return (
     <>
-      <Textarea label="Mô tả hình cho học sinh khiếm thị (bắt buộc)" maxLength={500} required value={form.alt}
-        onChange={(e) => form.setAlt(e.target.value)} hint="Đừng ghi đáp án vào đây." />
+      <Textarea label="Mô tả hình cho người khiếm thị (bắt buộc)" maxLength={500} required value={form.alt}
+        onChange={(e) => form.setAlt(e.target.value)} />
       {form.failure && <Alert>{form.failure}</Alert>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="secondary" disabled={form.busy} onClick={form.onClose}>Hủy</Button>
-        <Button busy={form.busy} disabled={!valid || !form.alt.trim()} onClick={submit}>Chèn vào đề</Button>
+        <Button busy={form.busy} disabled={!valid || !form.alt.trim()} onClick={submit}>Chèn vào trang</Button>
       </div>
     </>
   );

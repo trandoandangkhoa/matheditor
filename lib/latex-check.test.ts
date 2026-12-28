@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fitTemplate, FORMULA_GROUPS, MATRIX_KINDS, matrixTemplate } from "./formula-templates.ts";
 import { checkLatex, sameDrawing, tidyLatex } from "./latex-check.ts";
-import { fromDoc, toDoc } from "./question-doc.ts";
-import type { Block } from "./blocks.ts";
 
 const fill = (latex: string) => latex.replace(/#[@?]/g, "x");
 
@@ -75,10 +73,6 @@ const CASES: string[] = [
   "\\frac{1}{x}+2-y",
 ];
 
-test("the ten cases are accepted and survive the editor's document unchanged", () => {
-  for (const latex of CASES) {
-    assert.equal(checkLatex(latex, true), null, latex);
-    const blocks: Block[] = [{ type: "text", segments: [{ t: "text", v: "Cho " }, { t: "math", latex }] }, { type: "math_block", latex }];
-    assert.deepEqual(fromDoc(toDoc(blocks)), blocks, latex);
-  }
+test("the ten cases are accepted", () => {
+  for (const latex of CASES) assert.equal(checkLatex(latex, true), null, latex);
 });

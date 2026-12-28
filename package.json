@@ -6,8 +6,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "node demo/make-samples.mjs && next dev demo -p 3100",
-    "build": "node demo/make-samples.mjs && next build demo && node demo/flat-names.mjs",
+    "dev": "next dev demo -p 3100",
+    "build": "next build demo && node demo/flat-names.mjs",
     "lint": "eslint .",
     "typecheck": "next typegen demo && tsc --noEmit -p demo",
     "test": "node --test lib/*.test.ts"

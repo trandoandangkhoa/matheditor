@@ -60,38 +60,69 @@ body { background: var(--bg); color: var(--text); font-size: 16px; line-height: 
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
-/* Question editor fields: preflight strips lists and table borders. */
-.rich-content { min-height: 2.75rem; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: break-word; border: 1px dashed var(--border); border-radius: 6px; }
-.rich-content:focus { border-style: solid; border-color: var(--portal); }
-.rich-content > * + * { margin-top: 0.5rem; }
-.rich-content ul { list-style: disc; padding-left: 1.5rem; }
-.rich-content ol { list-style: decimal; padding-left: 1.5rem; }
-/* The format stores no alignment inside lists and cells. */
-.rich-content li p, .rich-content td p, .rich-content th p { text-align: inherit !important; }
-.rich-content .tableWrapper, .rich-content .math-block { overflow-x: auto; }
-.rich-content table { border-collapse: collapse; }
-.rich-content table[data-align="center"] { margin-inline: auto; text-align: center; }
-.rich-content th, .rich-content td { border: 1px solid var(--border); padding: 4px 12px; vertical-align: top; min-width: 80px; }
+/* The desk with the sheet of paper on it. The sheet is always dark on white, on the screen as in print. */
+.desk { background: color-mix(in srgb, var(--text) 13%, var(--bg)); padding: 20px; }
+.paper {
+  --bg: #ffffff; --surface: #ffffff; --border: #6b7280; --text: #000000; --muted: #444444; --primary: #2457c5; color-scheme: light;
+  box-sizing: border-box; width: var(--width); min-height: var(--height); margin-inline: auto; cursor: text;
+  padding: var(--top) var(--right) calc(var(--bottom) + var(--fill, 0px)) var(--left);
+  background: #ffffff; color: #000000; box-shadow: 0 1px 4px rgb(0 0 0 / 0.3);
+}
+/* The end of one sheet and the start of the next (components/pages.ts). */
+.page-gap { position: relative; margin-inline: calc(-1 * var(--left)) calc(-1 * var(--right)); user-select: none; }
+.page-gap > div { position: absolute; inset-inline: -4px; background: var(--desk, #d5d7da); box-shadow: inset 0 2px 3px -1px rgb(0 0 0 / 0.3); }
+@media (prefers-color-scheme: dark) { .page-gap > div { --desk: #2d3138; } }
+
+/* The text. Sizes as docx.ts writes them. Blocks keep their distance only below, so that the sheets can be measured. */
+.rich-content { font-family: "Times New Roman", "Liberation Serif", serif; font-size: 12pt; line-height: 1.38; white-space: pre-wrap; overflow-wrap: break-word; tab-size: 1.27cm; outline: none; }
+.rich-content > * { margin-bottom: 4pt; }
+.rich-content > .page-gap { margin-bottom: 0; }
+.rich-content h1 { font-size: 16pt; font-weight: 700; padding-top: 10pt; }
+.rich-content h2 { font-size: 14pt; font-weight: 700; padding-top: 10pt; }
+.rich-content h3 { font-size: 12pt; font-weight: 700; font-style: italic; padding-top: 10pt; }
+.rich-content p[data-title] { font-size: 20pt; font-weight: 700; margin-bottom: 6pt; }
+/* Preflight strips lists and table borders. */
+.rich-content ul { list-style: disc; padding-left: 1cm; }
+.rich-content ul ul { list-style: circle; }
+.rich-content ul ul ul { list-style: square; }
+.rich-content ol { list-style: decimal; padding-left: 1cm; }
+.rich-content table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.rich-content th, .rich-content td { border: 1px solid #000000; padding: 2pt 5.4pt; vertical-align: top; }
+.rich-content th { font-weight: 700; text-align: left; }
+.rich-content hr { border: 0; border-top: 1px solid #808080; padding-bottom: 6pt; }
+.rich-content .math-block { display: flow-root; overflow-x: auto; overflow-y: hidden; }
+.rich-content .math-block .katex-display { margin: 4pt 0; }
+.rich-content figure[data-align="center"] img { margin-inline: auto; }
+.rich-content figure[data-align="right"] img { margin-left: auto; }
 .rich-content .selectedCell { background: color-mix(in srgb, var(--primary) 18%, transparent); }
-.rich-content .math-inline, .rich-content .math-block, .rich-content .rich-picture { cursor: pointer; }
-.rich-content.ProseMirror-focused .ProseMirror-selectednode { outline: 2px solid var(--primary); }
+.rich-content .math-inline, .rich-content .math-block, .rich-content .rich-picture { cursor: pointer; border-radius: 3px; }
+.rich-content :is(.math-inline, .math-block):hover { background: color-mix(in srgb, var(--primary) 10%, transparent); }
+.rich-content .ProseMirror-selectednode { outline: 2px solid var(--primary); }
+.rich-content [data-page-break] { height: 14pt; text-align: center; font: 9pt/14pt var(--font-sans, sans-serif); color: #666666; background: linear-gradient(#999999, #999999) center / 100% 1px no-repeat; }
+.rich-content [data-page-break]::before { content: "Ngắt trang"; background: #ffffff; padding-inline: 8px; }
+.rich-content > p:only-child:has(> br:only-child)::before { content: "Bắt đầu soạn… Nhấn Alt và = để chèn công thức."; float: left; height: 0; color: #767676; pointer-events: none; }
 .ProseMirror-gapcursor { display: none; }
 .ProseMirror-focused .ProseMirror-gapcursor { display: block; width: 20px; border-top: 2px solid var(--text); }
 
 /* Formulas: a wide one scrolls inside its own line or box and never widens the page. */
 .formula-block { display: block; overflow-x: auto; overflow-y: hidden; padding-block: 4px; }
-.formula-line:has(.katex), .rich-content p:has(.katex) { overflow-x: auto; overflow-y: hidden; padding-block: 6px; }
-/* A test on paper: always dark on white, 170 mm of text on A4 with margins of 20 mm, on the screen as in print. */
-.exam-sheet {
-  --bg: #ffffff; --surface: #ffffff; --border: #6b7280; --text: #000000; --muted: #333333; color-scheme: light;
-  box-sizing: content-box; width: 170mm; margin-inline: auto; padding: 20mm; background: #ffffff; color: #000000; font-size: 12pt; line-height: 1.45;
+.formula-line:has(.katex) { overflow-x: auto; overflow-y: hidden; padding-block: 6px; }
+
+/* A phone has no room for a sheet: the text fills the screen. */
+@media screen and (max-width: 640px) {
+  .desk { padding: 0; }
+  .paper { width: 100%; min-height: 100%; padding: 16px; box-shadow: none; }
 }
-.exam-item { padding-block: 4px; break-inside: avoid; }
-/* Nothing scrolls on paper; the sheet has already made wide formulas smaller. */
-.exam-sheet .formula-block, .exam-sheet .formula-line { overflow: visible; padding-block: 2px; }
+/* On paper the margins are those of @page, and the sheets end where they do on the screen. */
 @media print {
   body { background: #ffffff; }
-  .exam-sheet { width: auto; margin: 0; padding: 0; }
+  .desk { background: none; padding: 0; }
+  .paper { zoom: 1 !important; width: auto; min-height: 0; padding: 0; box-shadow: none; }
+  .page-gap { height: 0 !important; margin: 0; break-before: page; }
+  .page-gap > div { display: none; }
+  .rich-content [data-page-break] { visibility: hidden; height: 0; }
+  .rich-content .math-block { overflow: visible; }
+  .rich-content :is(tr, figure, .math-block) { break-inside: avoid; }
 }
-/* The formula panel stretched over the window sits in the sticky toolbar: lift that above the bars of the app. */
+/* The formula panel stretched over the window sits beside the text: lift that above everything. */
 :has(> [data-formula-expanded]) { z-index: 50; }

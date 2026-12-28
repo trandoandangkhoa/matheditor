@@ -364,7 +364,7 @@ export function PlaneDialog(props: DrawingDialogProps & { graph?: boolean }) {
             </ul>
             <Input label="Chú thích dưới hình" maxLength={500} value={caption} onChange={(e) => setCaption(e.target.value)} />
             <fieldset className="flex flex-wrap gap-x-3">
-              <legend className="text-sm font-medium">Cỡ hình trong đề</legend>
+              <legend className="text-sm font-medium">Cỡ hình trên trang</legend>
               {WIDTHS.map(([name, value]) => (
                 <label key={name} className="flex min-h-11 items-center gap-2 text-sm">
                   <input type="radio" name="drawing-width" className="size-5" checked={width === value} onChange={() => setWidth(value)} />{name}

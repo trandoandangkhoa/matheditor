@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "@/lib/messages";
-import { pictureUrls } from "@/lib/question-schema";
+import { pictureUrls } from "@/lib/doc-schema";
 import { uploadPicture, UnreadablePicture } from "@/lib/upload-picture";
 import { BlockImage } from "./blocks";
 import { Alert, Button, Input, Modal } from "./ui";
@@ -75,11 +75,11 @@ export function PictureDialog({ initial, file, done, remove, close }: {
             {failure.file && <Button variant="secondary" onClick={() => send(failure.file!)}>Thử lại</Button>}
           </Alert>
         )}
-        <Input label="Mô tả ảnh (bắt buộc)" maxLength={500} required value={alt} onChange={(e) => setAlt(e.target.value)}
-          hint="Học sinh khiếm thị nghe được mô tả này. Đừng ghi đáp án vào đây." />
+        <Input label="Mô tả ảnh" maxLength={500} value={alt} onChange={(e) => setAlt(e.target.value)}
+          hint="Không bắt buộc. Người khiếm thị nghe được mô tả này." />
         <Input label="Chú thích dưới ảnh" maxLength={500} value={caption} onChange={(e) => setCaption(e.target.value)} />
         <fieldset className="flex flex-wrap gap-4">
-          <legend className="text-sm font-medium">Cỡ ảnh trong đề</legend>
+          <legend className="text-sm font-medium">Cỡ ảnh trên trang</legend>
           {WIDTHS.map(([name, value]) => (
             <label key={name} className="flex min-h-11 items-center gap-2 text-sm">
               <input type="radio" name="width" className="size-5" checked={width === value} onChange={() => setWidth(value)} />{name}
@@ -89,9 +89,9 @@ export function PictureDialog({ initial, file, done, remove, close }: {
         <div className="flex flex-wrap justify-end gap-2">
           {initial?.file_id && <Button variant="danger" className="mr-auto" onClick={remove}>Xóa ảnh</Button>}
           <Button variant="secondary" onClick={close}>Hủy</Button>
-          <Button disabled={!picture || !alt.trim() || progress !== null}
+          <Button disabled={!picture || progress !== null}
             onClick={() => done({ ...picture!, alt: alt.trim(), caption: caption.trim() || null, width_hint: width })}>
-            {initial?.file_id ? "Cập nhật" : "Chèn vào đề"}
+            {initial?.file_id ? "Cập nhật" : "Chèn vào trang"}
           </Button>
         </div>
       </div>

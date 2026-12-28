@@ -5,11 +5,11 @@ import { GapCursor } from "@tiptap/pm/gapcursor";
 import type { Node } from "@tiptap/pm/model";
 import { NodeSelection, Selection, type Transaction } from "@tiptap/pm/state";
 import { useEffect, useRef, useState } from "react";
-import { endWithParagraph } from "@/lib/question-schema";
+import { endWithParagraph } from "@/lib/doc-schema";
 import { MathInput } from "./math-input";
 import { blockPos, inContainer, isMath } from "./rich-field";
 
-type Panel = { key: number; editor: Editor; block: boolean; initial?: string; canBlock: boolean };
+type Panel = { key: number; editor: Editor; block: boolean; initial?: string; seed?: string; canBlock: boolean };
 
 /** A formula or figure left selected would be replaced by the next keystroke or insert: put the cursor after it. */
 export function stepPast(editor: Editor) {
@@ -21,8 +21,9 @@ export function stepPast(editor: Editor) {
 }
 
 /**
- * The one formula editor of the site, for any page with RichFields: a question today, a lesson plan or homework later.
- * Give `open` to the fields as their `formula` handler, call `gone` when a field goes, and put `view` in the toolbar.
+ * The one formula editor of the site, for any page with a RichField.
+ * Give `open` to the field as its `formula` handler, call `gone` when the field goes, and put `view` in the toolbar.
+ * `seed` is a template a new formula begins with, its boxes still to be filled.
  */
 export function useFormulaPanel() {
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -39,10 +40,10 @@ export function useFormulaPanel() {
     return () => void panel.editor.off("transaction", follow);
   }, [panel]);
 
-  const open = (editor: Editor, pos: number, node?: Node) => {
+  const open = (editor: Editor, pos: number, node?: Node, seed?: string) => {
     target.current = pos;
     setPanel({
-      key: ++opened.current, editor, initial: node?.attrs.latex, block: node?.type.name === "mathBlock",
+      key: ++opened.current, editor, seed, initial: node?.attrs.latex, block: node?.type.name === "mathBlock",
       canBlock: node?.type.name === "mathBlock" || !inContainer(editor, pos),
     });
   };
@@ -72,6 +73,6 @@ export function useFormulaPanel() {
     isOpen: !!panel,
     open,
     gone: (editor: Editor) => setPanel((p) => (p?.editor === editor ? null : p)),
-    view: panel && <MathInput key={panel.key} initial={panel.initial} block={panel.block} canBlock={panel.canBlock} insert={insert} close={close} />,
+    view: panel && <MathInput key={panel.key} initial={panel.initial} seed={panel.seed} block={panel.block} canBlock={panel.canBlock} insert={insert} close={close} />,
   };
 }
