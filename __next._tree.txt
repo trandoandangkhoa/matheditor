@@ -1,4 +1,0 @@
-:HL["/matheditor/_next/static/chunks/0jaud0t6makv7.css","style"]
-:HC["/",""]
-1:[["children",{"s":"__PAGE__","h":160}]]
-0:{"b":"168vbJRa513RqFw4v9OPZ","t":{"t":{"s":"","h":80,"c":"$Q1"}}}

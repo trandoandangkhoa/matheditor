@@ -1,0 +1,115 @@
+// Users see Vietnamese chosen by the stable error code, never the API's detail text (design 10.1.1).
+import { ApiError } from "./api";
+import { detailedMessage } from "./totp";
+
+const BY_CODE: Record<string, string> = {
+  VALIDATION_FAILED: "Dữ liệu chưa hợp lệ. Hãy kiểm tra các ô được đánh dấu.",
+  UNAUTHENTICATED: "Phiên đăng nhập đã hết. Hãy đăng nhập lại.",
+  INVALID_CREDENTIALS: "Tên đăng nhập hoặc mật khẩu không đúng.",
+  ACCOUNT_LOCKED: "Tài khoản tạm khóa do đăng nhập sai nhiều lần. Hãy thử lại sau ít phút.",
+  TOTP_INVALID: "Mã không đúng.",
+  TOTP_ENROLLMENT_REQUIRED: "Tài khoản này bắt buộc bật xác thực hai yếu tố. Hãy đăng xuất rồi đăng nhập lại để thiết lập.",
+  ACCOUNT_NOT_ACTIVE: "Tài khoản chưa được kích hoạt hoặc đã bị khóa. Nếu vừa đăng ký, hãy xác minh email.",
+  PASSWORD_CHANGE_REQUIRED: "Bạn cần đổi mật khẩu trước khi tiếp tục.",
+  FORBIDDEN: "Bạn không có quyền thực hiện việc này.",
+  TENANT_ACCESS_DENIED: "Bạn không còn là thành viên của tổ chức này.",
+  NOT_FOUND: "Không tìm thấy.",
+  INVITATION_EXPIRED: "Mã đã hết hạn, đã được dùng hoặc không đúng.",
+  CONCURRENCY_CONFLICT: "Dữ liệu vừa được người khác sửa. Hãy tải lại rồi làm lại.",
+  IF_MATCH_REQUIRED: "Thiếu phiên bản dữ liệu. Hãy tải lại trang.",
+  INVALID_STATE_TRANSITION: "Trạng thái hiện tại không cho phép thao tác này.",
+  DUPLICATE_RESOURCE: "Đã tồn tại (trùng tên, mã hoặc đã ghi danh).",
+  PLAN_LIMIT_EXCEEDED: "Đã đạt giới hạn của gói dịch vụ.",
+  CLASS_HAS_ACTIVE_ASSIGNMENTS: "Lớp còn bài đang mở.",
+  ASSESSMENT_NOT_OPEN: "Bài chưa đến giờ mở hoặc đã đóng.",
+  ATTEMPT_LIMIT_REACHED: "Bạn đã dùng hết số lượt làm bài.",
+  ATTEMPT_ALREADY_IN_PROGRESS: "Bạn đang có một lượt làm chưa nộp.",
+  ATTEMPT_ALREADY_SUBMITTED: "Bài này đã được nộp.",
+  ATTEMPT_DEADLINE_PASSED: "Đã hết giờ làm bài.",
+  ATTEMPT_SESSION_REPLACED: "Bài đang được mở ở thiết bị hoặc tab khác.",
+  DEVICE_TAKEOVER_NOT_ALLOWED: "Bài này không cho chuyển thiết bị. Hãy liên hệ giáo viên.",
+  RESULT_NOT_RELEASED: "Kết quả chưa được công bố.",
+  ASSESSMENT_NOT_PUBLISHABLE: "Đề chưa đủ điều kiện xuất bản.",
+  IDEMPOTENCY_KEY_REUSED: "Yêu cầu bị trùng với một lần gửi khác. Hãy tải lại trang rồi làm lại.",
+  REQUEST_IN_PROGRESS: "Yêu cầu trước đang được xử lý. Hãy đợi một chút rồi thử lại.",
+  QUESTION_IN_USE: "Câu hỏi đã được dùng, chỉ có thể lưu trữ.",
+  GRADING_ITEM_LOCKED: "Người khác đang chấm câu này. Hãy thử lại sau hoặc chấm câu khác.",
+  GRADE_OUT_OF_RANGE: "Điểm nằm ngoài khoảng cho phép của câu.",
+  PRACTICE_LIMIT_REACHED: "Bạn đã hết lượt tự luyện hôm nay. Hãy quay lại vào ngày mai.",
+  PRACTICE_POOL_EMPTY: "Không có câu hỏi nào khớp lựa chọn này. Hãy chọn thêm chủ đề, dạng hoặc mức độ.",
+  ATTEMPT_ITEM_LOCKED: "Câu này đã kiểm tra nên không sửa được nữa.",
+  REGRADE_WINDOW_CLOSED: "Đã hết thời hạn đề nghị chấm lại, hoặc bài này không nhận đề nghị.",
+  GRADES_LOCKED: "Điểm của lớp đã khóa. Hãy liên hệ quản lý học vụ.",
+  FILE_REJECTED: "Máy chủ không nhận ảnh này. Hãy chụp lại hoặc chọn ảnh khác.",
+  FILE_NOT_UPLOADED: "Ảnh chưa tải lên xong.",
+  PAYLOAD_TOO_LARGE: "Ảnh quá lớn.",
+  UNSUPPORTED_MEDIA_TYPE: "Định dạng ảnh chưa được hỗ trợ.",
+  RATE_LIMITED: "Bạn thao tác quá nhanh. Hãy đợi một phút rồi thử lại.",
+  SERVICE_UNAVAILABLE: "Máy chủ đang bận hoặc bảo trì. Hãy thử lại sau.",
+  NETWORK: "Không kết nối được. Kiểm tra mạng rồi thử lại.",
+  INTERNAL_ERROR: "Có lỗi ngoài dự kiến. Hãy thử lại.",
+};
+
+const BY_FIELD_CODE: Record<string, string> = {
+  REQUIRED: "Không được để trống.",
+  INVALID_FORMAT: "Định dạng chưa đúng.",
+  OUT_OF_RANGE: "Giá trị ngoài khoảng cho phép.",
+  TOO_LONG: "Quá dài.",
+  TOO_MANY: "Quá nhiều mục.",
+  NOT_ALLOWED: "Giá trị này không được chấp nhận.",
+  DUPLICATE: "Bị trùng.",
+  UNKNOWN_REFERENCE: "Mục đã chọn không còn tồn tại.",
+};
+
+export const fieldMessage = (code: string) => BY_FIELD_CODE[code] ?? "Chưa hợp lệ.";
+
+export function errorMessage(error: unknown) {
+  if (!(error instanceof ApiError)) return BY_CODE.INTERNAL_ERROR;
+  const text = detailedMessage(error) ?? BY_CODE[error.code] ?? BY_CODE.INTERNAL_ERROR;
+  const fields = error.errors.map((e) => `${FIELD_NAMES[e.field.replace("policy_overrides", "policy")] ?? e.field}: ${fieldMessage(e.code)}`);
+  const trace = error.status >= 500 && error.traceId ? ` (Mã tham chiếu: ${error.traceId})` : "";
+  return (fields.length ? `${text} ${fields.join(" ")}` : text) + trace;
+}
+
+const FIELD_NAMES: Record<string, string> = {
+  name: "Tên",
+  code: "Mã",
+  full_name: "Họ tên",
+  email: "Email",
+  password: "Mật khẩu",
+  new_password: "Mật khẩu mới",
+  current_password: "Mật khẩu hiện tại",
+  organization_name: "Tên lớp học",
+  school_year_id: "Năm học",
+  grade_level_id: "Khối",
+  title: "Tiêu đề",
+  targets: "Người nhận",
+  open_at: "Mở lúc",
+  due_at: "Hạn nộp",
+  close_at: "Đóng lúc",
+  "policy.duration_minutes": "Thời gian làm",
+  "policy.max_attempts": "Số lượt",
+  "policy.late_penalty_percent": "Trừ điểm nộp trễ",
+  branch_id: "Cơ sở",
+  start_date: "Ngày bắt đầu",
+  end_date: "Ngày kết thúc",
+  start_time: "Giờ bắt đầu",
+  end_time: "Giờ kết thúc",
+  effective_from: "Áp dụng từ",
+  effective_to: "Áp dụng đến",
+  student_code: "Mã học sinh",
+  capacity: "Sĩ số tối đa",
+  reason: "Lý do",
+  curriculum_id: "Chương trình",
+  node_ids: "Chủ đề",
+  question_count: "Số câu",
+  duration_minutes: "Thời gian",
+  difficulty_max: "Độ khó đến",
+  max_questions_per_session: "Số câu tối đa mỗi phiên",
+  daily_session_limit: "Số phiên mỗi ngày",
+  duration_minutes_max: "Thời gian tối đa",
+  score: "Điểm",
+  note: "Trả lời học sinh",
+  decision_note: "Trả lời học sinh",
+  terms: "Học kỳ",
+};

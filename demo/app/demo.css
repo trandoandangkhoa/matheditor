@@ -1,0 +1,5 @@
+@import "../../app/globals.css";
+/* The classes are written in the shared pages and components, outside this folder. */
+@source "../../app";
+@source "../../components";
+@source "../../lib";

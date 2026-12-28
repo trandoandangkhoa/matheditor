@@ -1,0 +1,97 @@
+@import "tailwindcss";
+@import "@fontsource/be-vietnam-pro/400.css";
+@import "@fontsource/be-vietnam-pro/500.css";
+@import "@fontsource/be-vietnam-pro/600.css";
+@import "@fontsource/be-vietnam-pro/700.css";
+@import "katex/dist/katex.min.css";
+
+/* Semantic tokens (design 7.2). Components use these, never raw colors. */
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --border: #d5d9e0;
+  --text: #1a1f29;
+  --muted: #55606f;
+  --primary: #2457c5;
+  --on-primary: #ffffff;
+  --portal: #2457c5;
+  --success: #1d7a3a;
+  --warning: #8a5a00;
+  --danger: #b42318;
+  --info: #1d63a8;
+  --neutral: #55606f;
+  color-scheme: light;
+}
+[data-portal="teacher"] { --portal: #0b7566; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12151b; --surface: #1b1f27; --border: #363d49; --text: #e8eaef; --muted: #a9b2bf;
+    --primary: #8fb0ff; --on-primary: #0d1530; --portal: #8fb0ff; --success: #6fd08c; --warning: #f0bc55;
+    --danger: #ff8f85; --info: #82bdf2; --neutral: #a9b2bf; color-scheme: dark;
+  }
+  :root:not([data-theme="light"]) [data-portal="teacher"] { --portal: #4fd0bb; }
+}
+:root[data-theme="dark"] {
+  --bg: #12151b; --surface: #1b1f27; --border: #363d49; --text: #e8eaef; --muted: #a9b2bf;
+  --primary: #8fb0ff; --on-primary: #0d1530; --portal: #8fb0ff; --success: #6fd08c; --warning: #f0bc55;
+  --danger: #ff8f85; --info: #82bdf2; --neutral: #a9b2bf; color-scheme: dark;
+}
+:root[data-theme="dark"] [data-portal="teacher"] { --portal: #4fd0bb; }
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-portal: var(--portal);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-neutral: var(--neutral);
+  --font-sans: "Be Vietnam Pro", system-ui, sans-serif;
+}
+
+body { background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.55; }
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* Question editor fields: preflight strips lists and table borders. */
+.rich-content { min-height: 2.75rem; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: break-word; border: 1px dashed var(--border); border-radius: 6px; }
+.rich-content:focus { border-style: solid; border-color: var(--portal); }
+.rich-content > * + * { margin-top: 0.5rem; }
+.rich-content ul { list-style: disc; padding-left: 1.5rem; }
+.rich-content ol { list-style: decimal; padding-left: 1.5rem; }
+/* The format stores no alignment inside lists and cells. */
+.rich-content li p, .rich-content td p, .rich-content th p { text-align: inherit !important; }
+.rich-content .tableWrapper, .rich-content .math-block { overflow-x: auto; }
+.rich-content table { border-collapse: collapse; }
+.rich-content table[data-align="center"] { margin-inline: auto; text-align: center; }
+.rich-content th, .rich-content td { border: 1px solid var(--border); padding: 4px 12px; vertical-align: top; min-width: 80px; }
+.rich-content .selectedCell { background: color-mix(in srgb, var(--primary) 18%, transparent); }
+.rich-content .math-inline, .rich-content .math-block, .rich-content .rich-picture { cursor: pointer; }
+.rich-content.ProseMirror-focused .ProseMirror-selectednode { outline: 2px solid var(--primary); }
+.ProseMirror-gapcursor { display: none; }
+.ProseMirror-focused .ProseMirror-gapcursor { display: block; width: 20px; border-top: 2px solid var(--text); }
+
+/* Formulas: a wide one scrolls inside its own line or box and never widens the page. */
+.formula-block { display: block; overflow-x: auto; overflow-y: hidden; padding-block: 4px; }
+.formula-line:has(.katex), .rich-content p:has(.katex) { overflow-x: auto; overflow-y: hidden; padding-block: 6px; }
+/* A test on paper: always dark on white, 170 mm of text on A4 with margins of 20 mm, on the screen as in print. */
+.exam-sheet {
+  --bg: #ffffff; --surface: #ffffff; --border: #6b7280; --text: #000000; --muted: #333333; color-scheme: light;
+  box-sizing: content-box; width: 170mm; margin-inline: auto; padding: 20mm; background: #ffffff; color: #000000; font-size: 12pt; line-height: 1.45;
+}
+.exam-item { padding-block: 4px; break-inside: avoid; }
+/* Nothing scrolls on paper; the sheet has already made wide formulas smaller. */
+.exam-sheet .formula-block, .exam-sheet .formula-line { overflow: visible; padding-block: 2px; }
+@media print {
+  body { background: #ffffff; }
+  .exam-sheet { width: auto; margin: 0; padding: 0; }
+}
+/* The formula panel stretched over the window sits in the sticky toolbar: lift that above the bars of the app. */
+:has(> [data-formula-expanded]) { z-index: 50; }
