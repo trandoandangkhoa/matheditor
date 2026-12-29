@@ -138,7 +138,7 @@ test("a source the server would refuse is not opened", () => {
   const good = toSource(newSolid("pyramid4")) as Record<string, unknown>;
   const bad: unknown[] = [
     null, "x", [], { ...good, kind: "plane" }, { ...good, v: 2 }, { ...good, shape: "torus" }, { ...good, extra: 1 },
-    { ...good, a: 30 }, { ...good, tilt: -1 }, { ...good, turn: 181 }, { ...good, b: undefined }, { ...good, foot: "B" },
+    { ...good, a: 30 }, { ...good, tilt: -1 }, { ...good, turn: 181 }, { ...good, b: undefined }, { ...good, foot: "E" },
     { ...good, names: ["S"] }, { ...good, names: ["<b>", "A", "B", "C", "D"] }, { ...good, show: ["shade", "shade"] },
     { ...good, points: [{ id: "q1", name: "M", a: "v0", b: "v1" }] }, { ...good, points: [{ id: "p0", name: "M", a: "v0", b: "v0" }] },
     { ...good, links: [{ a: "v0", b: "v9" }] }, { ...good, links: [{ a: "v0", b: "v1", dash: false }] },
